@@ -104,6 +104,13 @@
     font-family:var(--font-body); font-size:0.98rem; width:100%;
   }
   .search-tray input::placeholder{color:var(--chalk-dim);}
+  .cat-select{
+    background:var(--board-alt); border:1px solid var(--board-line); color:var(--chalk);
+    border-radius:var(--radius); padding:11px 12px; font-family:var(--font-body); font-size:0.95rem;
+    max-width:100%; flex:0 1 240px; cursor:pointer;
+  }
+  .cat-select:focus{outline:none; border-color:var(--blue);}
+  .card .cat-tag{font-family:var(--font-mono); font-size:0.68rem; color:var(--chalk-dim); margin-top:8px; opacity:.85;}
   .btn{
     font-family:var(--font-display); font-weight:600; font-size:0.92rem;
     border-radius:999px; padding:11px 18px; border:none; cursor:pointer;
@@ -347,6 +354,7 @@
       <svg class="icon" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
       <input type="text" id="searchInput" placeholder="Search words, meanings, transliterations…" aria-label="Search vocabulary">
     </div>
+    <select id="categoryFilter" class="cat-select" aria-label="Filter by category"></select>
   </div>
 
   <main>
@@ -393,6 +401,11 @@
         <div class="field">
           <label for="f-english">English definition</label>
           <input type="text" id="f-english" placeholder="e.g. hello" required>
+        </div>
+        <div class="field">
+          <label for="f-category">Category <span class="opt">— optional</span></label>
+          <input type="text" id="f-category" list="categoryList" placeholder="e.g. Verbs" autocomplete="off">
+          <datalist id="categoryList"></datalist>
         </div>
         <div class="modal-actions">
           <button type="button" class="btn btn-ghost" id="cancelManual">Cancel</button>
@@ -480,6 +493,7 @@
   var state = {
     words: [],
     query: "",
+    category: "",
     study: { deck: [], index: 0, flipped: false }
   };
 
@@ -539,8 +553,10 @@
   function filteredWords(){
     var q = state.query.trim().toLowerCase();
     return state.words.filter(function(w){
+      if (state.category === "__none__"){ if (w.category) return false; }
+      else if (state.category && w.category !== state.category) return false;
       if (!q) return true;
-      return (w.original + " " + w.transliteration + " " + w.english).toLowerCase().indexOf(q) !== -1;
+      return (w.original + " " + w.transliteration + " " + w.english + " " + (w.category||"")).toLowerCase().indexOf(q) !== -1;
     }).sort(function(a,b){ return b.createdAt - a.createdAt; });
   }
 
@@ -560,7 +576,7 @@
       grid.innerHTML = "";
       empty.style.display = "block";
       empty.querySelector(".doodle").textContent = "no matches";
-      empty.querySelector("p").textContent = "Try a different search or pick another language.";
+      empty.querySelector("p").textContent = "Try a different search or pick another category.";
       return;
     }
     empty.style.display = "none";
@@ -577,6 +593,7 @@
           '<div class="original" dir="rtl">' + escapeHtml(w.original) + '</div>' +
           translit +
           '<div class="english">' + escapeHtml(w.english) + '</div>' +
+          (w.category ? '<div class="cat-tag">' + escapeHtml(w.category) + '</div>' : '') +
           '<div class="confirm-del">' +
             '<p>Remove this card?</p>' +
             '<div class="row"><button class="no">Keep it</button><button class="yes">Delete</button></div>' +
@@ -613,7 +630,33 @@
     });
   }
 
+  function categoryList(){
+    var counts = {};
+    state.words.forEach(function(w){ if (w.category) counts[w.category] = (counts[w.category]||0) + 1; });
+    return counts;
+  }
+
+  function renderCategoryControls(){
+    var counts = categoryList();
+    var names = Object.keys(counts).sort(function(a,b){ return a.localeCompare(b); });
+    var uncategorized = state.words.filter(function(w){ return !w.category; }).length;
+    // if the selected category vanished (e.g. last card removed), fall back to All
+    if (state.category && state.category !== "__none__" && !counts[state.category]) state.category = "";
+    var sel = document.getElementById("categoryFilter");
+    var html = '<option value="">All categories (' + state.words.length + ')</option>';
+    names.forEach(function(n){
+      html += '<option value="' + escapeHtml(n) + '">' + escapeHtml(n) + ' (' + counts[n] + ')</option>';
+    });
+    if (uncategorized) html += '<option value="__none__">Uncategorized (' + uncategorized + ')</option>';
+    sel.innerHTML = html;
+    sel.value = state.category;
+    document.getElementById("categoryList").innerHTML = names.map(function(n){
+      return '<option value="' + escapeHtml(n) + '">';
+    }).join("");
+  }
+
   function render(){
+    renderCategoryControls();
     renderGrid();
   }
 
@@ -652,6 +695,7 @@
   function openAddModal(){
     resetManualForm();
     switchTab("manual");
+    if (state.category && state.category !== "__none__") document.getElementById("f-category").value = state.category;
     openModal();
     setTimeout(function(){ document.getElementById("f-original").focus(); }, 60);
   }
@@ -664,6 +708,7 @@
     document.getElementById("f-original").value = w.original;
     document.getElementById("f-translit").value = w.transliteration || "";
     document.getElementById("f-english").value = w.english;
+    document.getElementById("f-category").value = w.category || "";
     document.getElementById("modalTitle").textContent = "Edit word";
     document.getElementById("submitManual").textContent = "Save changes";
     openModal();
@@ -688,19 +733,23 @@
     var original = document.getElementById("f-original").value.trim();
     var translit = document.getElementById("f-translit").value.trim();
     var english = document.getElementById("f-english").value.trim();
+    var category = document.getElementById("f-category").value.trim();
     if (!original || !english) return;
 
     if (id){
       var w = state.words.find(function(x){ return x.id === id; });
       if (w){
         w.original = original; w.transliteration = translit; w.english = english;
+        if (category) w.category = category; else delete w.category;
       }
       showToast("Word updated.");
     } else {
-      state.words.push({
+      var nw = {
         id: uid(), original: original,
         transliteration: translit, english: english, createdAt: Date.now()
-      });
+      };
+      if (category) nw.category = category;
+      state.words.push(nw);
       showToast("Word added to your board.");
     }
     saveWords();
@@ -740,26 +789,57 @@
       try{
         var data = JSON.parse(reader.result);
         if (!Array.isArray(data)) throw new Error("bad format");
-        var added = 0;
+        var replaceAll = confirm("Replace your whole deck with this file?\n\nOK = replace: cards not in the file are removed (export a backup first if unsure).\nCancel = merge: only add new cards and update matching ones.");
+        if (replaceAll) state.words = [];
+        var added = 0, updated = 0;
+        function keyOf(o, e){
+          return String(o).replace(/[\u064B-\u0652\s]/g, "") + "|" + String(e).trim().toLowerCase();
+        }
+        var byId = {}, byKey = {};
+        state.words.forEach(function(w){ byId[w.id] = w; byKey[keyOf(w.original, w.english)] = w; });
         data.forEach(function(item){
           if (item && item.original && item.english){
-            state.words.push({
-              id: uid(), original: String(item.original),
+            var cat = item.category ? String(item.category) : "";
+            // 1) same card id -> update it in place; 2) same word + meaning -> just set its category
+            var existing = (item.id && byId[item.id]) || byKey[keyOf(item.original, item.english)];
+            if (existing){
+              if (item.id && byId[item.id]){
+                existing.original = String(item.original);
+                existing.transliteration = item.transliteration ? String(item.transliteration) : "";
+                existing.english = String(item.english);
+              }
+              if (cat) existing.category = cat;
+              updated++;
+              return;
+            }
+            var nw = {
+              id: (item.id && !byId[item.id]) ? String(item.id) : uid(),
+              original: String(item.original),
               transliteration: item.transliteration ? String(item.transliteration) : "",
-              english: String(item.english), createdAt: Date.now()
-            });
+              english: String(item.english),
+              createdAt: (typeof item.createdAt === "number") ? item.createdAt : Date.now()
+            };
+            if (cat) nw.category = cat;
+            state.words.push(nw);
+            byId[nw.id] = nw; byKey[keyOf(nw.original, nw.english)] = nw;
             added++;
           }
         });
         saveWords();
         render();
-        showToast("Imported " + added + " word" + (added===1?"":"s") + ".");
+        showToast(replaceAll ? ("Deck replaced: " + added + " cards.") : ("Imported " + added + " new, updated " + updated + " existing."));
       }catch(e){
         showToast("That file doesn't look like a Wordhoard backup.");
       }
       importFileInput.value = "";
     };
     reader.readAsText(file);
+  });
+
+  /* ---------------- category filter ---------------- */
+  document.getElementById("categoryFilter").addEventListener("change", function(e){
+    state.category = e.target.value;
+    renderGrid();
   });
 
   /* ---------------- search ---------------- */
@@ -902,10 +982,12 @@
       var translit = row.querySelector('[data-field="transliteration"]').value.trim();
       var english = row.querySelector('[data-field="english"]').value.trim();
       if (!original) return;
-      state.words.push({
+      var pw = {
         id: uid(), original: original,
         transliteration: translit, english: english || "(add a definition)", createdAt: Date.now()
-      });
+      };
+      if (state.category && state.category !== "__none__") pw.category = state.category;
+      state.words.push(pw);
       added++;
     });
     if (added === 0){
