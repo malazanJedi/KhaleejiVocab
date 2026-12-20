@@ -444,6 +444,19 @@
   </div>
 </div>
 
+<div class="overlay" id="importOverlay">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="importTitle">
+    <h2 id="importTitle">Import backup</h2>
+    <p id="importInfo" style="line-height:1.5; margin:8px 0 16px;"></p>
+    <div class="modal-actions" style="flex-wrap:wrap; gap:8px;">
+      <button type="button" class="btn btn-ghost" id="importCancel">Cancel</button>
+      <button type="button" class="btn btn-ghost" id="importMerge">Merge</button>
+      <button type="button" class="btn btn-primary" id="importReplace">Replace my deck</button>
+    </div>
+    <p style="font-size:0.75rem; opacity:.7; margin-top:14px;">Wordhoard build 3 · categories</p>
+  </div>
+</div>
+
 <input type="file" accept="application/json" id="importFileInput" class="visually-hidden">
 
 <!-- ===================== STUDY MODE ===================== -->
@@ -779,19 +792,12 @@
     showToast("Backup downloaded.");
   });
 
-  var importFileInput = document.getElementById("importFileInput");
-  document.getElementById("importBtn").addEventListener("click", function(){ importFileInput.click(); });
-  importFileInput.addEventListener("change", function(){
-    var file = importFileInput.files[0];
-    if (!file) return;
-    var reader = new FileReader();
-    reader.onload = function(){
-      try{
-        var data = JSON.parse(reader.result);
-        if (!Array.isArray(data)) throw new Error("bad format");
-        var replaceAll = confirm("Replace your whole deck with this file?\n\nOK = replace: cards not in the file are removed (export a backup first if unsure).\nCancel = merge: only add new cards and update matching ones.");
-        if (replaceAll) state.words = [];
-        var added = 0, updated = 0;
+  var pendingImport = null;
+  var importOverlay = document.getElementById("importOverlay");
+  function runImport(data, replaceAll){
+    try{
+      if (replaceAll) state.words = [];
+      var added = 0, updated = 0;
         function keyOf(o, e){
           return String(o).replace(/[\u064B-\u0652\s]/g, "") + "|" + String(e).trim().toLowerCase();
         }
@@ -825,12 +831,46 @@
             added++;
           }
         });
-        saveWords();
-        render();
-        showToast(replaceAll ? ("Deck replaced: " + added + " cards.") : ("Imported " + added + " new, updated " + updated + " existing."));
+      saveWords();
+      render();
+      showToast(replaceAll ? ("Deck replaced: " + added + " cards.") : ("Imported " + added + " new, updated " + updated + " existing."));
+    }catch(e){
+      showToast("Import failed: " + e.message);
+    }
+  }
+  function endImport(mode){
+    importOverlay.classList.remove("open");
+    var data = pendingImport; pendingImport = null;
+    if (data && mode) runImport(data, mode === "replace");
+  }
+  document.getElementById("importReplace").addEventListener("click", function(){ endImport("replace"); });
+  document.getElementById("importMerge").addEventListener("click", function(){ endImport("merge"); });
+  document.getElementById("importCancel").addEventListener("click", function(){ endImport(null); });
+
+  var importFileInput = document.getElementById("importFileInput");
+  document.getElementById("importBtn").addEventListener("click", function(){ importFileInput.click(); });
+  importFileInput.addEventListener("change", function(){
+    var file = importFileInput.files[0];
+    if (!file) return;
+    var reader = new FileReader();
+    reader.onload = function(){
+      var data;
+      try{
+        data = JSON.parse(reader.result);
+        if (!Array.isArray(data)) throw new Error("bad format");
       }catch(e){
         showToast("That file doesn't look like a Wordhoard backup.");
+        importFileInput.value = "";
+        return;
       }
+      var withCat = data.filter(function(i){ return i && i.category; }).length;
+      document.getElementById("importInfo").innerHTML =
+        "File: <b>" + data.length + "</b> cards (<b>" + withCat + "</b> with a category).<br>" +
+        "Your deck now: <b>" + state.words.length + "</b> cards.<br><br>" +
+        "<b>Replace</b> deletes your current deck and loads the file (best for a clean start; export a backup first).<br>" +
+        "<b>Merge</b> adds new cards and updates matching ones.";
+      pendingImport = data;
+      importOverlay.classList.add("open");
       importFileInput.value = "";
     };
     reader.readAsText(file);
