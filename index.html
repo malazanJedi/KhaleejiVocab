@@ -109,6 +109,22 @@
   }
   .cat-select:focus{outline:none; border-color:var(--green-lt);}
   .card .cat-tag{font-family:var(--font-display); font-weight:600; font-size:0.74rem; color:var(--green); margin-top:8px;}
+  .card .play-btn{
+    position:absolute; bottom:10px; right:10px; width:44px; height:44px; border-radius:50%; border:none;
+    background:var(--green); color:#ffffff; display:flex; align-items:center; justify-content:center; cursor:pointer;
+  }
+  .card .play-btn .icon{width:20px; height:20px;}
+  .card .play-btn.playing{background:var(--red);}
+  .card.has-audio{min-height:150px;}
+  .card.has-audio .english, .card.has-audio .cat-tag{padding-right:54px;}
+  .study-card .speak{
+    display:flex; align-items:center; justify-content:center; margin:10px auto 0; width:52px; height:52px;
+    border-radius:50%; border:none; background:var(--green); color:#ffffff; cursor:pointer;
+  }
+  .study-card .speak[hidden]{display:none;}
+  .study-card .speak .icon{width:24px; height:24px;}
+  .study-card .speak.playing{background:var(--red);}
+  .study-controls .icon-btn.on{background:var(--green); border-color:var(--green); color:#ffffff;}
   .btn{
     font-family:var(--font-display); font-weight:600; font-size:0.92rem;
     border-radius:999px; padding:11px 18px; border:none; cursor:pointer;
@@ -328,7 +344,7 @@
           </button>
           <button id="importBtn">
             <svg class="icon" viewBox="0 0 24 24"><path d="M12 16V4"/><polyline points="7 9 12 4 17 9"/><path d="M5 20h14"/></svg>
-            Import backup
+            Import backup or audio
           </button>
         </div>
       </div>
@@ -439,7 +455,7 @@
       <button type="button" class="btn btn-ghost" id="importMerge">Merge</button>
       <button type="button" class="btn btn-primary" id="importReplace">Replace my deck</button>
     </div>
-    <p style="font-size:0.75rem; opacity:.7; margin-top:14px;">Kalimaat Khaleeji · build 4</p>
+    <p style="font-size:0.75rem; opacity:.7; margin-top:14px;">Kalimaat Khaleeji · build 5 · audio</p>
   </div>
 </div>
 
@@ -455,6 +471,7 @@
   </div>
   <div class="study-card" id="studyCard">
     <div class="original" id="studyOriginal"></div>
+    <button type="button" class="speak" id="studySpeak" aria-label="Play pronunciation" hidden><svg class="icon" viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M19 5a10 10 0 0 1 0 14"/></svg></button>
     <div class="answer">
       <div class="translit" id="studyTranslit"></div>
       <div class="english" id="studyEnglish"></div>
@@ -468,6 +485,7 @@
     <button class="icon-btn" id="studyShuffle" aria-label="Shuffle deck">
       <svg class="icon" viewBox="0 0 24 24"><polyline points="16 3 21 3 21 8"/><line x1="4" y1="20" x2="21" y2="3"/><polyline points="21 16 21 21 16 21"/><line x1="15" y1="15" x2="21" y2="21"/><line x1="4" y1="4" x2="9" y2="9"/></svg>
     </button>
+    <button class="icon-btn" id="studyAuto" aria-label="Auto-play audio" aria-pressed="false" title="Auto-play audio"><svg class="icon" viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M19 5a10 10 0 0 1 0 14"/></svg></button>
     <button class="icon-btn" id="studyNext" aria-label="Next card">
       <svg class="icon" viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></svg>
     </button>
@@ -492,7 +510,7 @@
     words: [],
     query: "",
     category: "",
-    study: { deck: [], index: 0, flipped: false }
+    study: { deck: [], index: 0, flipped: false, auto: false }
   };
 
   var ocrReady = null; // promise
@@ -577,7 +595,7 @@
     grid.innerHTML = list.map(function(w){
       var translit = w.transliteration ? '<div class="translit">' + escapeHtml(w.transliteration) + '</div>' : "";
       return (
-        '<div class="card" data-id="' + w.id + '">' +
+        '<div class="card' + (hasAudio(w) ? ' has-audio' : '') + '" data-id="' + w.id + '">' +
           '<div class="actions">' +
             '<button class="edit-btn" aria-label="Edit"><svg class="icon" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></button>' +
             '<button class="del-btn" aria-label="Delete"><svg class="icon" viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg></button>' +
@@ -586,6 +604,7 @@
           translit +
           '<div class="english">' + escapeHtml(w.english) + '</div>' +
           (w.category ? '<div class="cat-tag">' + escapeHtml(w.category) + '</div>' : '') +
+          (hasAudio(w) ? '<button class="play-btn" aria-label="Play pronunciation"><svg class="icon" viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M19 5a10 10 0 0 1 0 14"/></svg></button>' : '') +
           '<div class="confirm-del">' +
             '<p>Remove this card?</p>' +
             '<div class="row"><button class="no">Keep it</button><button class="yes">Delete</button></div>' +
@@ -594,6 +613,13 @@
       );
     }).join("");
 
+    grid.querySelectorAll(".play-btn").forEach(function(btn){
+      btn.addEventListener("click", function(){
+        var id = btn.closest(".card").getAttribute("data-id");
+        var w = state.words.filter(function(x){ return x.id === id; })[0];
+        if (w) playWord(w, btn);
+      });
+    });
     grid.querySelectorAll(".edit-btn").forEach(function(btn){
       btn.addEventListener("click", function(){
         var id = btn.closest(".card").getAttribute("data-id");
@@ -834,11 +860,14 @@
     var reader = new FileReader();
     reader.onload = function(){
       var data;
-      try{
-        data = JSON.parse(reader.result);
-        if (!Array.isArray(data)) throw new Error("bad format");
-      }catch(e){
-        showToast("That file isn't a Kalimaat Khaleeji backup.");
+      try{ data = JSON.parse(reader.result); }catch(e){ data = null; }
+      if (data && !Array.isArray(data) && data.format === "kalimaat-audio-pack"){
+        importFileInput.value = "";
+        importAudioPack(data);
+        return;
+      }
+      if (!Array.isArray(data)){
+        showToast("That file isn't a Kalimaat Khaleeji backup or audio pack.");
         importFileInput.value = "";
         return;
       }
@@ -1030,6 +1059,87 @@
     ocrProgressBar.style.width = "0%";
   }
 
+  /* ---------------- audio ---------------- */
+  var audioDB = null, audioIdx = { byId: {}, byKey: {} }, clipUrl = {};
+  var player = new Audio(); player.preload = "auto";
+  var playingBtn = null;
+
+  function cardKey(w){
+    return String(w.original).replace(/[\u064B-\u0652\s]/g, "") + "|" + String(w.english).trim().toLowerCase();
+  }
+  function clipFor(w){ return audioIdx.byId[w.id] || audioIdx.byKey[cardKey(w)] || null; }
+  function hasAudio(w){ var c = clipFor(w); return !!(c && clipUrl[c]); }
+  function clearPlaying(){ if (playingBtn){ playingBtn.classList.remove("playing"); playingBtn = null; } }
+  function stopAudio(){ try{ player.pause(); }catch(e){} clearPlaying(); }
+  function playWord(w, btn){
+    var c = clipFor(w);
+    if (!c || !clipUrl[c]) return;
+    clearPlaying();
+    player.src = clipUrl[c];
+    if (btn){ btn.classList.add("playing"); playingBtn = btn; }
+    var p = player.play();
+    if (p && p.catch) p.catch(function(){ clearPlaying(); });
+  }
+  player.addEventListener("ended", clearPlaying);
+
+  function openAudioDB(cb){
+    try{
+      var req = indexedDB.open("kalimaat-audio", 1);
+      req.onupgradeneeded = function(){
+        var db = req.result;
+        db.createObjectStore("clips", { keyPath: "id" });
+        db.createObjectStore("index", { keyPath: "id" });
+      };
+      req.onsuccess = function(){ audioDB = req.result; if (cb) cb(); };
+      req.onerror = function(){ if (cb) cb(); };
+    }catch(e){ if (cb) cb(); }
+  }
+  function loadAudio(done){
+    if (!audioDB){ if (done) done(); return; }
+    var tx = audioDB.transaction(["index", "clips"], "readonly");
+    var idxReq = tx.objectStore("index").getAll();
+    var clipReq = tx.objectStore("clips").getAll();
+    tx.oncomplete = function(){
+      Object.keys(clipUrl).forEach(function(k){ try{ URL.revokeObjectURL(clipUrl[k]); }catch(e){} });
+      clipUrl = {}; audioIdx = { byId: {}, byKey: {} };
+      (idxReq.result || []).forEach(function(r){
+        if (r.cardId) audioIdx.byId[r.cardId] = r.id;
+        if (r.key) audioIdx.byKey[r.key] = r.id;
+      });
+      (clipReq.result || []).forEach(function(r){ clipUrl[r.id] = URL.createObjectURL(r.blob); });
+      if (done) done();
+    };
+    tx.onerror = function(){ if (done) done(); };
+  }
+  function dataUriToBlob(u){
+    var i = u.indexOf(",");
+    var bin = atob(u.slice(i + 1));
+    var a = new Uint8Array(bin.length);
+    for (var k = 0; k < bin.length; k++) a[k] = bin.charCodeAt(k);
+    return new Blob([a], { type: "audio/mpeg" });
+  }
+  function importAudioPack(pack){
+    if (!audioDB){ showToast("This browser can't store audio here."); return; }
+    var clips = (pack.clips || []).filter(function(c){ return c && c.id && c.data; });
+    if (!clips.length){ showToast("That audio file has no clips."); return; }
+    try{
+      var tx = audioDB.transaction(["index", "clips"], "readwrite");
+      var si = tx.objectStore("index"), sc = tx.objectStore("clips");
+      clips.forEach(function(c){
+        sc.put({ id: c.id, blob: dataUriToBlob(c.data) });
+        si.put({ id: c.id, cardId: c.cardId || null, key: c.key || null, section: pack.section || "" });
+      });
+      tx.oncomplete = function(){
+        loadAudio(function(){
+          render();
+          var matched = state.words.filter(hasAudio).length;
+          showToast("Audio loaded: " + clips.length + " clips. " + matched + " cards now have sound.");
+        });
+      };
+      tx.onerror = function(){ showToast("Couldn't save the audio."); };
+    }catch(e){ showToast("Couldn't read the audio file."); }
+  }
+
   /* ---------------- study mode ---------------- */
   var studyOverlay = document.getElementById("studyOverlay");
   var studyCard = document.getElementById("studyCard");
@@ -1054,14 +1164,40 @@
     state.study.flipped = false;
     renderStudyCard();
     studyOverlay.classList.add("open");
+    autoSpeak();
   }
-  function closeStudy(){ studyOverlay.classList.remove("open"); }
+  function closeStudy(){ stopAudio(); studyOverlay.classList.remove("open"); }
+  var studySpeak = document.getElementById("studySpeak");
+  var studyAuto = document.getElementById("studyAuto");
+  function currentStudyWord(){ return state.study.deck[state.study.index]; }
+  function autoSpeak(){
+    var w = currentStudyWord();
+    if (state.study.auto && w && hasAudio(w)) playWord(w, studySpeak);
+  }
+  function setAuto(on){
+    state.study.auto = on;
+    studyAuto.classList.toggle("on", on);
+    studyAuto.setAttribute("aria-pressed", on ? "true" : "false");
+    try{ localStorage.setItem("kalimaat.autoplay", on ? "1" : "0"); }catch(e){}
+  }
+  studySpeak.addEventListener("click", function(e){
+    e.stopPropagation();
+    var w = currentStudyWord();
+    if (w) playWord(w, studySpeak);
+  });
+  studyAuto.addEventListener("click", function(){
+    setAuto(!state.study.auto);
+    showToast(state.study.auto ? "Auto-play is on." : "Auto-play is off.");
+    if (state.study.auto) autoSpeak();
+  });
 
   function renderStudyCard(){
     var w = state.study.deck[state.study.index];
     document.getElementById("studyOriginal").textContent = w.original;
     document.getElementById("studyTranslit").textContent = w.transliteration || "";
     document.getElementById("studyEnglish").textContent = w.english;
+    stopAudio();
+    studySpeak.hidden = !hasAudio(w);
     studyCard.classList.toggle("flipped", state.study.flipped);
     document.getElementById("studyCount").textContent = (state.study.index+1) + " / " + state.study.deck.length;
   }
@@ -1074,17 +1210,20 @@
     state.study.index = (state.study.index+1) % state.study.deck.length;
     state.study.flipped = false;
     renderStudyCard();
+    autoSpeak();
   });
   document.getElementById("studyPrev").addEventListener("click", function(){
     state.study.index = (state.study.index-1+state.study.deck.length) % state.study.deck.length;
     state.study.flipped = false;
     renderStudyCard();
+    autoSpeak();
   });
   document.getElementById("studyShuffle").addEventListener("click", function(){
     state.study.deck = shuffle(state.study.deck);
     state.study.index = 0;
     state.study.flipped = false;
     renderStudyCard();
+    autoSpeak();
   });
   document.getElementById("studyClose").addEventListener("click", closeStudy);
   document.getElementById("studyBtn").addEventListener("click", openStudy);
@@ -1099,7 +1238,9 @@
   /* ---------------- init ---------------- */
   function init(){
     state.words = loadWords();
+    try{ setAuto(localStorage.getItem("kalimaat.autoplay") === "1"); }catch(e){}
     render();
+    openAudioDB(function(){ loadAudio(function(){ render(); }); });
   }
   init();
 })();
